@@ -18,6 +18,7 @@ import {
   QABF_SCALE as SCALE,
   QABF_SCALE_LABELS as SCALE_LABELS,
   QABF_SHORT_LABELS,
+  QABF_FUNCTION_MEANINGS,
   QABF_NA,
   QABF_NA_LABEL,
   QABF_QUESTION_PREFIX,
@@ -223,6 +224,9 @@ export default function QabfPage({ onNavigate }) {
 ## QABF 기능 프로필 (5개 기능)
 기능 = 0점 초과 응답 문항 수(0~5), 심각도 = 점수 합(0~15)
 ${profile}
+
+## 기능별 뜻 (이 뜻으로만 해석)
+${QABF_FUNCTION_MEANINGS.map((m) => `- ${m}`).join('\n')}
 
 ## 해석 요구
 - 위 프로필을 근거로 가장 가능성이 높은 행동의 기능(관심/회피/감각·자동/신체적/강화물 획득)을 1~2개 제시하고 그 근거를 설명
