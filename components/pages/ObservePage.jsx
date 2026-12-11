@@ -13,6 +13,7 @@ import DeadMansModal from '../modals/DeadMansModal';
 import { deleteABC as apiDeleteABC, saveBIP as apiSaveBIP } from '../../lib/api/students';
 import { parseLooseJSON } from '../../lib/utils/looseJson';
 import { useAbcForm, AbcFormCard, sortAbc } from '../record/AbcForm';
+import { OPDEF_RULES } from '../../lib/utils/opdefPrompt';
 
 
 // ABC 입력 폼(상태·초안·저장·카드 JSX)은 components/record/AbcForm.jsx로 옮겼다(새 디자인 2단계 — 빠른 기록 창과 같은 폼).
@@ -73,8 +74,10 @@ export default function ObservePage({ onNavigate }) {
     try {
       const prompt =
         '/no_think\n너는 특수교육 행동지원(PBS) 전문가다. 아래 ABC 관찰 기록을 바탕으로 표적행동(문제행동)의 "조작적 정의"를 작성하라.\n' +
-        '- 눈으로 보고 셀 수 있는 구체적 움직임으로("죽은 사람 검사" 통과), 시작·끝을 알 수 있게 1~2문장.\n' +
-        '- 추측·감정 표현(화가 나서, 반항적으로 등) 금지. 쉬운 우리말.\n' +
+        // 1211: 작성 기준을 도우미 창과 같은 것(lib/utils/opdefPrompt.js)으로 — 예전 두 줄 지시는 답이 두루뭉술했다.
+        OPDEF_RULES + '\n' +
+        '- 기록의 행동(B)에 가장 자주 나온 한 가지 모습을 골라, 시작·끝을 알 수 있게 1~2문장으로 쓴다. 기록에 없는 행동은 지어내지 않는다.\n' +
+        '- 쉬운 우리말로, "~한다"로 끝낸다. 한자·영어를 쓰지 않는다.\n' +
         (opdef.trim() ? `- 교사가 쓴 초안을 다듬어라: "${opdef.trim()}"\n` : '') +
         '[ABC 기록]\n' + abcs.map((r) => `- A: ${r.a} / B: ${r.b} / C: ${r.c}`).join('\n') + '\n' +
         '반드시 JSON만 출력: {"opdef":"..."}';
@@ -173,7 +176,7 @@ export default function ObservePage({ onNavigate }) {
 
 
       <EditStudentModal open={editOpen} onClose={() => setEditOpen(false)} />
-      <DeadMansModal open={deadOpen} onClose={() => setDeadOpen(false)} />
+      <DeadMansModal open={deadOpen} onClose={() => setDeadOpen(false)} onApply={setOpdef} />
     </>
   );
 }
