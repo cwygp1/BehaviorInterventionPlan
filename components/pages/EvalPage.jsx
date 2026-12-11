@@ -6,6 +6,7 @@ import EvalReportModal from '../modals/EvalReportModal';
 import { pnd, pndInterpretation, tauU, tauUInterpretation } from '../../lib/utils/effectSize';
 import QabfFnChart from '../ui/QabfFnChart';
 import FoldCard from '../ui/FoldCard';
+import VisualCheckCard from '../eval/VisualCheckCard';
 import { METRICS, availableMetrics, sortByDate, phaseRuns, runMean, phaseSeries, noteMarks, periodMarks, chartHeader, rangeOptions, filterByRange, semesterMarks, behaviorOptions, filterByBehavior, parseGoalLine, RANGE_ALL, BEH_ALL, ccConfig, criterionStats, CC_HIT_LABEL, atdConfig, conditionSeries, conditionStats, conditionPairs, ATD_MARKER_GLYPH, mblConfig, mblFilterBehavior, mblPanels, mblTierStats, MBL_DIMENSIONS } from '../../lib/utils/scedChart';
 import { normalizeDesign, sinceRangeKey } from '../../lib/scedDesigns';
 import DesignPicker from '../student/DesignPicker';
@@ -639,6 +640,10 @@ export default function EvalPage() {
           </details>
         )}
       </div>
+
+      {/* 1211(mds/65): 그래프 읽기 점검표 — AB·ABAB·중다기초선만(다른 설계는 카드가 안 그려짐). 점수 없는 판. */}
+      <VisualCheckCard studentId={curStu.id} design={design} sorted={sortedMon} metric={metric} metricLabel={METRICS[metric]?.label || metric}
+        behaviorLabel={mblActive ? '' : (behChips.length && behSel !== BEH_ALL ? behSel : '')} panels={panels} forceOpen={forceAll} />
 
       <div className="card" data-tour="ev-fid">
         <div className="card-title">📋 BIP 실행 충실도 추이</div>
