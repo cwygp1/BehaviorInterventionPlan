@@ -16,6 +16,9 @@ import QuickRecordDrawer from '../quick/QuickRecordDrawer';
 import { STUDENT_CODE_MAX } from '../../lib/studentCode';
 import { takeQuickResume } from '../../lib/quickResume';
 import { listLoadView, listErrorWhat } from '../../lib/listLoadState';
+import { agoText } from '../../lib/lastPlace';
+import { useResume } from '../../lib/hooks/useResume';
+import { pageLabel } from '../../lib/tiers';
 
 // 새 디자인 '오늘'(#today) — 2단계 정식판(mds/52 §4, mds/54 §2-1 #1, 프로토타입 1~4장).
 //   · 학생 0명: 입력칸 하나 + '샘플 학생으로 구경하기'·'3분 체험 보기'(선택 단추). 마법사·샘플 자동 주입은 없다(AppShell이 표시만 지움).
@@ -168,6 +171,29 @@ export function ListLoadError() {
   );
 }
 
+// 1218 '지난번 하던 곳' 띠 — 이 탭에 들어올 때 잡아 둔 마지막 화면·학생(lib/lastPlace.js, 적는 쪽은 AppShell).
+//   새 디자인에서 적은 기록은 주소(hash)로, 기존 디자인에서 적은 기록은 옛 화면 id(+학생)로 간다.
+function ResumeStrip({ onNavigate }) {
+  const { resume, drop } = useResume();
+  if (!resume) return null;
+  const label = resume.label || pageLabel(resume.page);
+  if (!label) return null;
+  const go = () => {
+    drop();
+    if (resume.hash) onNavigate(resume.hash);
+    else onNavigate(resume.page, resume.stuId ? { sid: resume.stuId } : undefined);
+  };
+  return (
+    <div className="kb-strip" role="status">
+      <span>⏪ 지난번({agoText(resume.at)})에 {resume.stuCode ? <><b>{resume.stuCode}</b> 학생의 </> : ''}<b>{label}</b> 화면을 보고 있었어요.</span>
+      <div className="kb-go">
+        <button type="button" className="kb-btn kb-pri" onClick={go}>이어 하기</button>
+        <button type="button" className="kb-btn" onClick={drop} aria-label="이 안내 닫기" title="닫기">✕</button>
+      </div>
+    </div>
+  );
+}
+
 export default function TodayPage({ onNavigate, actions }) {
   const { students, studentsLoaded, studentsError, classesError, curClassId, addStudent, seedSamples, clearSamples } = useStudents();
   // 1103(mds/58 #40): 샘플 지우기 단추는 지금 학급에 샘플이 있을 때만(계정 전체 기준이면 샘플 없는 반에도 보였다).
@@ -262,6 +288,7 @@ export default function TodayPage({ onNavigate, actions }) {
   return (
     <div className="kb-stack kb-today">
       <ListLoadError />
+      <ResumeStrip onNavigate={onNavigate} />
       <div className="kb-today-head">
         <h2 className="kb-h3">{dateText}</h2>
         <span className="kb-muted">우리 반 {todo.total}명 · 오늘 기록 {todo.recorded}/{todo.total}</span>

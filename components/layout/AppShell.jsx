@@ -20,7 +20,10 @@ import HoverHelp from '../guide/HoverHelp';
 import EscortGuide from '../guide/EscortGuide';
 import NewView from '../workspace/NewView';
 import { useNewRouter } from '../../lib/hooks/useNewRouter';
-import { toNew, toOld, isStudentPage, requiresStudent, withStudent } from '../../lib/routes';
+import { toNew, toOld, isStudentPage, requiresStudent, withStudent, routeLabel } from '../../lib/routes';
+import { useAuth } from '../../contexts/AuthContext';
+import { writeLast } from '../../lib/lastPlace';
+import { captureOnce } from '../../lib/hooks/useResume';
 
 // 옛 화면(IEP→DTT·달력·그래프 위젯)은 'kb_monitor_tab'에 회기 탭을 적어 두고 onNavigate('monitor')를 부른다 —
 //   그 뜻을 주소(?sub=sessions)로 옮긴다(mds/58 #29).
@@ -163,6 +166,25 @@ export default function AppShell() {
   }), [uiActions, openPicker]);
 
   const activeOld = toOld(route);
+
+  // 1218 '지난번 하던 곳' 적어 두기(lib/lastPlace.js) — 기존 디자인의 LastPlaceTracker와 같은 일을 새 주소로.
+  //   들어와서 처음 한 번은 오래된 마지막 기록을 '이어 할 곳'으로 잡고, 그 뒤로는 주소가 바뀔 때마다 적는다.
+  //   오늘(#today)·옮겨 가는 중(#go)은 적지 않는다. 체험 계정은 새 디자인을 쓰지 않지만 같은 조건을 둔다.
+  const { user } = useAuth();
+  const lastUid = user && !user.is_demo ? user.id : null;
+  useEffect(() => {
+    if (!lastUid) return;
+    try {
+      captureOnce(lastUid);
+      if (route.kind === 'today' || route.kind === 'go') return;
+      const sid = route.kind === 'student' ? route.sid : null;
+      const stu = sid ? studentsRef.current.find((s) => s.id === sid) : null;
+      writeLast({
+        local: window.localStorage, uid: lastUid, page: toOld(route), hash: route.hash, label: routeLabel(route),
+        stuId: sid, stuCode: stu ? stu.code : '',
+      });
+    } catch (_e) { /* 저장소를 못 쓰는 브라우저 — 기능만 빠진다 */ }
+  }, [lastUid, route, students]);
 
   // 가입 직후 표시(kb_first_run·kb_seed_samples, AuthContext.signup) — 새 디자인은 마법사·샘플 자동 주입 대신
   //   '오늘'의 학생 0명 화면(입력칸 하나 + 샘플 구경·3분 체험 선택 단추)이 맞는다(mds/52 §4-1, 2단계).

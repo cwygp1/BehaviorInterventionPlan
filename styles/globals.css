@@ -879,6 +879,26 @@ body.help-mode-on .app{cursor:help}
 .nsb-chips-k{font-size:.76rem;color:var(--sub);margin-right:2px}
 .nsb-chip{border:1px solid var(--border);background:#fff;border-radius:999px;padding:4px 11px;min-height:30px;font-size:.76rem;font-weight:700;color:var(--pri-d);cursor:pointer}
 .nsb-chip:hover{border-color:var(--pri);background:var(--pri-soft)}
+/* 1218 홈: 지난번 하던 곳 띠 · 학생별 진행 요약 줄 */
+.resume-band{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;margin-bottom:12px;border-left:4px solid var(--pri)}
+.resume-band .resume-t{flex:1 1 240px;font-size:.88rem}
+.resume-x{border:none;background:none;color:var(--muted);font-size:.9rem;cursor:pointer;min-width:32px;min-height:32px;border-radius:8px}
+.resume-x:hover{background:var(--pri-soft)}
+.stu-prog{padding:12px 14px;margin-bottom:12px}
+.stu-prog-plain{padding:0;margin:0 0 12px}
+.stu-prog-k{font-size:.84rem;margin-bottom:8px}
+.stu-prog-sub{font-size:.72rem;color:var(--sub);margin-left:6px}
+.stu-prog-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px}
+.stu-prog-item{display:grid;grid-template-columns:auto 1fr;column-gap:6px;align-items:baseline;text-align:left;border:1px solid var(--border);border-radius:10px;background:#fff;padding:8px 10px;cursor:pointer;font:inherit;min-height:52px}
+.stu-prog-item:hover{border-color:var(--pri);background:var(--pri-soft)}
+.stu-prog-mark{font-weight:800;color:var(--muted)}
+.stu-prog-name{font-size:.8rem;font-weight:700}
+.stu-prog-text{grid-column:2;font-size:.76rem;color:var(--sub)}
+.stu-prog-item.done{border-color:#bbf7d0;background:#f0fdf4}
+.stu-prog-item.done .stu-prog-mark{color:#15803d}
+.stu-prog-item.doing{border-color:#fde68a;background:#fffbeb}
+.stu-prog-item.doing .stu-prog-mark{color:#b45309}
+.stu-prog-item.none .stu-prog-text{color:var(--muted)}
 .pcard .ph-todo{margin-left:6px;color:#c0392b;font-weight:700;cursor:pointer;text-decoration:underline dotted}
 .portal-bridge .bridge-i{border:none;background:none;color:var(--muted);cursor:pointer;font-size:.8rem;margin-left:4px;padding:0 2px}
 .portal-bridge .bridge-more{font-weight:500;color:var(--sub)}

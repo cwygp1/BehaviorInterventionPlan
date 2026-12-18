@@ -10,6 +10,9 @@ import { computeNextStep } from '../../lib/nextStep';
 import { reviewCounts } from '../../lib/dashReviews';
 import { useDashboard } from './dash/DashBits';
 import WeekStrip from '../ui/WeekStrip';
+import StudentProgressLine from '../ui/StudentProgressLine';
+import { agoText } from '../../lib/lastPlace';
+import { useResume } from '../../lib/hooks/useResume';
 
 // 홈 = 런처 포털(시안 B). 큰 카드로 영역(Tier 1·2·3·IEP)을 고르면
 // 그 영역의 현황판으로 들어가고, 사이드바에는 그 영역 메뉴만 남는다.
@@ -31,7 +34,7 @@ const HINT_SEEN_KEY = 'kb_portal_hint_seen';
 export default function PortalHome({ onNavigate }) {
   const { user } = useAuth();
   const {
-    students, studentsLoaded, tier2Groups, homeSummary, curClass, curSemester, curStu, curStuId,
+    students, studentsLoaded, tier2Groups, homeSummary, curClass, curSemester, curStu, curStuId, curStuData,
     hasSamples, seedSamples, clearSamples, selectStudent,
   } = useStudents();
   const { status: llmStatus } = useLLM();
@@ -46,6 +49,19 @@ export default function PortalHome({ onNavigate }) {
     try { setQuickOpen(window.matchMedia('(max-width: 768px)').matches); } catch (_e) { setQuickOpen(true); }
     try { setBridgeOpen(localStorage.getItem(HINT_SEEN_KEY) !== '1'); } catch (_e) { /* noop */ }
   }, []);
+  // 1218 '지난번 하던 곳' 띠 — 이 탭에 들어올 때 잡아 둔 마지막 화면·학생(lib/lastPlace.js, 적는 쪽은 LastPlaceTracker).
+  const { resume, drop: dropResume } = useResume();
+  const onResume = async () => {
+    const r = resume;
+    if (!r) return;
+    dropResume();
+    // 그때 학생이 지금 학급 목록에 있으면 그 학생으로 바꾼 뒤 간다(없으면 화면만 열고, 학생 고르기는 그 화면이 안내).
+    if (r.stuId && r.stuId !== curStuId && students.some((s) => s.id === r.stuId)) {
+      try { await selectStudent(r.stuId); } catch (_e) { /* 못 바꿔도 화면은 연다 */ }
+    }
+    onNavigate(r.page);
+  };
+  const resumeOk = !!(resume && PAGE_META[resume.page]);
   // 영역 카드에 '할 일' 배지 — 현황판 집계를 재사용(60초 캐시 공유라 추가 비용 미미).
   const { data: dashData } = useDashboard();
   // 1001(mds/46): 홈 배지는 내 학생 몫만 센다 — 샘플 학생의 할 일은 현황판에서만(샘플 체험용) 보인다.
@@ -167,6 +183,21 @@ export default function PortalHome({ onNavigate }) {
           </div>
         )}
       </div>
+
+      {/* 1218 현장 제보(탭마다 뭘 해 뒀는지 외워야 함): 지난번 하던 곳 띠 + 지금 학생이 화면마다 해 둔 것 한 줄 */}
+      {resumeOk && (
+        <div className="card resume-band" role="status">
+          <span className="resume-t">
+            ⏪ 지난번({agoText(resume.at)})에 {resume.stuCode ? <><b>{resume.stuCode}</b> 학생의 </> : ''}
+            <b>{pageLabel(resume.page)}</b> 화면을 보고 있었어요.
+          </span>
+          <button type="button" className="btn btn-pri" onClick={onResume}>이어 하기</button>
+          <button type="button" className="resume-x" onClick={dropResume} aria-label="이 안내 닫기" title="닫기">✕</button>
+        </div>
+      )}
+      {curStu && (
+        <StudentProgressLine code={curStu.code} data={curStuData} dash={dashData?.stu?.[curStuId] || null} onNavigate={onNavigate} />
+      )}
 
       {/* 0915 현장 요청: IEP 카드를 맨 위로 — 특수교사가 가장 자주 여는 영역. Tier 1·2·3 카드는 그 아래. */}
       <div className="pgrid">

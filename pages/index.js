@@ -18,6 +18,7 @@ import { VALID_PAGES, pageFromHash, confirmLeaveWhileBusy, saveNavIdx, loadNavId
 // 새 디자인 병행(mds/54 §4): 로그인한 사용자가 '새 디자인'을 골랐으면 /new로 보낸다(옛 해시는 새 자리로).
 import { useRouter } from 'next/router';
 import { wantsNewDesign } from '../lib/uiMode';
+import LastPlaceTracker from '../components/ui/LastPlaceTracker';
 
 export default function Home() {
   const { user, status } = useAuth();
@@ -159,6 +160,7 @@ export default function Home() {
       <StudentProvider>
         <Layout activePage={activePage} onNavigate={navigate} canGoBack={canGoBack} onBack={goBack}>
           {/* 1001(mds/46 방법 2·4·6): 화면 맨 위 안내(소개 한 줄·빈 화면 첫 할 일·홈 시작하기) — 화면 파일은 그대로 */}
+          <LastPlaceTracker activePage={activePage} />
           <PageFrame key={activePage} page={activePage} onNavigate={navigate} />
           <LegacyPageRouter activePage={activePage} onNavigate={navigate} />
           {/* ▶ 3분 체험하기(mds/46) — 체험 계정일 때만. 화면은 document.body로 포털. */}

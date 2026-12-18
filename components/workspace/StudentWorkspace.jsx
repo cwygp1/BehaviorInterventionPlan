@@ -12,6 +12,8 @@ import ChartTab from './tabs/ChartTab';
 import ProfileTab from './tabs/ProfileTab';
 import DocsPage from '../docs/DocsPage';
 import IepCards from '../iep/IepCards';
+import StudentProgressLine from '../ui/StudentProgressLine';
+import { useDashboard } from '../pages/dash/DashBits';
 
 // 학생 수첩(#student/{id}/{탭}) — 머리(학생 바꾸기 ▾ · ◀ ▶ · 🚨 급해요) + 탭 6개(mds/52 §5-2).
 //   1단계: 각 탭 본문에 기존 화면 컴포넌트를 그대로 넣는다(모양은 옛 화면).
@@ -28,6 +30,8 @@ import IepCards from '../iep/IepCards';
 export default function StudentWorkspace({ route, onNavigate, actions }) {
   const { students, curStu, curStuId, curStuData, curStuDataLoaded } = useStudents();
   const [hint] = useNextHint();
+  // 1218: 이 학생이 화면마다 해 둔 것 한 줄(머리와 탭 사이) — 현황판 집계는 60초 캐시를 같이 쓴다.
+  const { data: dashData } = useDashboard();
   const ready = curStuId === route.sid && curStuDataLoaded && !!curStu;
   const tab = STUDENT_TABS.find((t) => t.key === route.tab) || STUDENT_TABS[0];
   const done = ready ? tier3DoneMap(curStuData) : {};
@@ -87,6 +91,10 @@ export default function StudentWorkspace({ route, onNavigate, actions }) {
         <button type="button" className="kb-btn kb-sq" onClick={() => goStu(next?.id)} disabled={!next} title={next ? `다음 학생 (${next.code})` : '다음 학생 없음'} aria-label="다음 학생">▶</button>
         <button type="button" className="kb-btn kb-danger" onClick={() => onNavigate('crisis')}>🚨 급해요</button>
       </div>
+
+      {ready && (
+        <StudentProgressLine plain code={curStu.code} data={curStuData} dash={dashData?.stu?.[route.sid] || null} onNavigate={onNavigate} />
+      )}
 
       <div className="kb-tabs" role="tablist" aria-label="학생 수첩" onKeyDown={onTabKey}>
         {STUDENT_TABS.map((t) => (
