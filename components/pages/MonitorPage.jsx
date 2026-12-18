@@ -64,8 +64,8 @@ export default function MonitorPage({ onNavigate }) {
     const fmt = (r) => `  - ${r.date} [${r.beh || '대상행동'}] 빈도 ${r.freq}회${r.obs_hours ? ` (관찰 ${r.obs_hours}시간 → 시간당 ${(r.freq / r.obs_hours).toFixed(1)}회)` : ''} · 지속 ${r.dur}분 · 강도 ${r.int}/5 · 대체행동수행 ${r.alt}${r.alt_freq ? `(${r.alt_freq}회)` : ''} · 지연 ${r.lat}분 · DBR ${r.dbr}/10${r.criterion != null && r.criterion !== '' ? ` · 기준 ${r.criterion}` : ''}${r.condition ? ` · 조건 ${r.condition}` : ''}${r.tier ? ` · 층 ${r.tier}` : ''}${r.note ? ` · 메모: ${r.note}` : ''}`;
     // 오래된→최근 순으로 정렬해 추세를 읽기 쉽게.
     const ordered = [...recs].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    const phaseA = ordered.filter((r) => (r.phase || 'B') === 'A');
-    const phaseB = ordered.filter((r) => (r.phase || 'B') === 'B');
+    const phaseA = ordered.filter((r) => (r.phase || 'A') === 'A');
+    const phaseB = ordered.filter((r) => (r.phase || 'A') === 'B');
     const aText = phaseA.length ? phaseA.map(fmt).join('\n') : '  (기초선 데이터 없음)';
     const bText = phaseB.length ? phaseB.map(fmt).join('\n') : '  (중재 데이터 없음)';
     return `당신은 단일대상연구 데이터를 해석하는 PBS(긍정적 행동지원) 컨설턴트입니다.
@@ -128,7 +128,7 @@ ${bText}
                 <button className="data-item-del" onClick={(e) => { e.stopPropagation(); onDeleteMon(r.id); }} title="삭제" aria-label="삭제">×</button>
                 <div className="data-item-head">
                   <span className="badge badge-pri" title="기록 해당일(관찰일)">📅 {r.date}</span>
-                  <span className="data-item-date">{r.beh || ''} <span style={{ marginLeft: 8, padding: '2px 6px', background: r.phase === 'A' ? '#ffe3e3' : '#dbe8ff', borderRadius: 4, fontSize: '.7rem' }}>Phase {r.phase || 'B'}</span>{r.criterion != null && r.criterion !== '' && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#ede9fe', color: '#5b21b6', borderRadius: 4, fontSize: '.7rem' }}>기준 {r.criterion}</span>}{r.condition && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#e0f2fe', color: '#075985', borderRadius: 4, fontSize: '.7rem' }}>조건 {r.condition}</span>}{r.tier && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#dcfce7', color: '#166534', borderRadius: 4, fontSize: '.7rem' }}>층 {r.tier}</span>}{design === 'ATD' && r.phase !== 'A' && !r.condition && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#fef3c7', color: '#92400e', borderRadius: 4, fontSize: '.7rem' }}>조건 없음 — 불러와 조건 붙이기</span>}</span>
+                  <span className="data-item-date">{r.beh || ''} <span style={{ marginLeft: 8, padding: '2px 6px', background: (r.phase || 'A') === 'A' ? '#ffe3e3' : '#dbe8ff', borderRadius: 4, fontSize: '.7rem' }}>Phase {r.phase || 'A'}</span>{r.criterion != null && r.criterion !== '' && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#ede9fe', color: '#5b21b6', borderRadius: 4, fontSize: '.7rem' }}>기준 {r.criterion}</span>}{r.condition && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#e0f2fe', color: '#075985', borderRadius: 4, fontSize: '.7rem' }}>조건 {r.condition}</span>}{r.tier && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#dcfce7', color: '#166534', borderRadius: 4, fontSize: '.7rem' }}>층 {r.tier}</span>}{design === 'ATD' && r.phase !== 'A' && !r.condition && <span style={{ marginLeft: 4, padding: '2px 6px', background: '#fef3c7', color: '#92400e', borderRadius: 4, fontSize: '.7rem' }}>조건 없음 — 불러와 조건 붙이기</span>}</span>
                 </div>
                 <div className="data-item-body">
                   문제행동 — 빈도:{r.freq}회{r.obs_hours ? ` (${r.obs_hours}시간 중)` : ''} | 지속:{r.dur}분 | 강도:{r.int} · 대체행동 — 수행:{r.alt}{r.alt_freq ? ` | 빈도:${r.alt_freq}회` : ''} · DBR:{r.dbr}

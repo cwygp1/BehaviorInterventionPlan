@@ -4,7 +4,9 @@ import { useStudents } from '../../contexts/StudentContext';
 import { useToast } from '../../contexts/ToastContext';
 import { api } from '../../lib/api/client';
 import { LLM_SYSTEM_PROMPT } from '../../lib/api/llm';
-import { SITE_GUIDE_BRIEF, SITE_GUIDE_FULL } from '../../lib/siteGuide';
+import { SITE_GUIDE_BRIEF, SITE_GUIDE_FULL, SITE_GUIDE_NEW } from '../../lib/siteGuide';
+import { useAuth } from '../../contexts/AuthContext';
+import { wantsNewDesign } from '../../lib/uiMode';
 import MarkdownView from '../ui/MarkdownView';
 import { EditableChipGroup } from '../ui/QChip';
 
@@ -52,14 +54,16 @@ const CHAT_COMMON = `
 - 핵심부터 간결하게 답하고, 더 깊은 설명이 가능하면 마지막에 짧게 제안합니다.
 - 확실하지 않은 내용은 추측하지 말고 한계를 밝힙니다.`;
 
-function systemFor(mode, studentBrief) {
+function systemFor(mode, studentBrief, isNewDesign) {
   const m = MODES[mode] || MODES.pbs;
   // 사이트 사용법 질문은 어느 모드에서든 나올 수 있어 요약 안내를 공통 주입한다.
   // guide 모드는 상세판(SITE_GUIDE_FULL)이 이미 페르소나라 요약본을 중복 주입하지 않는다.
   const siteInfo = mode === 'guide' ? '' : `\n${SITE_GUIDE_BRIEF}`;
+  // 1218: 새 디자인을 쓰는 선생님에게는 새 메뉴 길을 덧붙인다(위 안내는 기존 디자인 기준).
+  const newInfo = isNewDesign ? `\n\n${SITE_GUIDE_NEW}` : '';
   // 학생 맞춤 상담(P3): 선택된 학생의 비식별 요약을 덧붙인다.
   const stu = studentBrief ? `\n\n${studentBrief}` : '';
-  return `${m.sys}\n${LLM_SYSTEM_PROMPT}\n${CHAT_COMMON}${siteInfo}${stu}`;
+  return `${m.sys}\n${LLM_SYSTEM_PROMPT}\n${CHAT_COMMON}${siteInfo}${newInfo}${stu}`;
 }
 
 // 컨텍스트 슬라이딩 윈도우 — 로컬 모델의 컨텍스트 한계 대응(mds/28 C-6).
@@ -78,6 +82,8 @@ const noteStyle = { fontSize: '.72rem', color: 'var(--muted)' };
 export default function ChatExpertPage() {
   const { status, callChat } = useLLM();
   const { students, curStuId } = useStudents();
+  const { user } = useAuth();
+  const isNewDesign = wantsNewDesign(user);
   const toast = useToast();
 
   const [threads, setThreads] = useState([]);
@@ -215,7 +221,7 @@ export default function ChatExpertPage() {
       await saveTurn(id, 'user', text);
 
       const llmMessages = [
-        { role: 'system', content: systemFor(mode, consultStudent ? brief : null) },
+        { role: 'system', content: systemFor(mode, consultStudent ? brief : null, isNewDesign) },
         ...history.slice(-CONTEXT_WINDOW).map((m) => ({ role: m.role, content: m.content })),
       ];
       const ctrl = new AbortController();
