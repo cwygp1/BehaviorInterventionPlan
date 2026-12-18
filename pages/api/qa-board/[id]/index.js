@@ -34,10 +34,14 @@ export default requireAuth(async function handler(req, res) {
   if (question.is_private && !isOwner && !isAdmin) {
     return res.status(404).json({ error: '질문을 찾을 수 없습니다.' });
   }
+  // 관리자 질문(mds/67)은 관리자가 아니면 없는 글로 응답한다.
+  if (question.audience === 'admin' && !isAdmin) {
+    return res.status(404).json({ error: '질문을 찾을 수 없습니다.' });
+  }
 
   if (req.method === 'GET') {
     const answers = await sql`
-      SELECT a.id, a.user_id, a.body, a.created_at, a.updated_at, u.name AS author_name
+      SELECT a.id, a.user_id, a.body, a.is_ai, a.created_at, a.updated_at, u.name AS author_name
         FROM qa_answers a
         LEFT JOIN users u ON u.id = a.user_id
        WHERE a.question_id = ${qid}
@@ -51,6 +55,9 @@ export default requireAuth(async function handler(req, res) {
     if (question.status !== 'open') {
       return res.status(400).json({ error: '답변이 달린 질문은 수정할 수 없습니다.' });
     }
+    if (question.ai_state === 'working') {
+      return res.status(400).json({ error: 'AI 가 답을 쓰는 중이라 지금은 수정할 수 없습니다.' });
+    }
     const { title, body, category, is_private } = req.body || {};
     const t = typeof title === 'string' ? title.trim() : '';
     const b = typeof body === 'string' ? body.trim() : '';
@@ -62,9 +69,10 @@ export default requireAuth(async function handler(req, res) {
 
     const updated = await sql`
       UPDATE qa_questions
-         SET title = ${t}, body = ${b}, category = ${cat}, is_private = ${priv}, updated_at = NOW()
+         SET title = ${t}, body = ${b}, category = ${cat}, is_private = ${priv}, updated_at = NOW(),
+             ai_state = CASE WHEN audience = 'admin' THEN 'wait' ELSE ai_state END
        WHERE id = ${qid}
-       RETURNING id, user_id, title, body, category, is_private, status, created_at, updated_at
+       RETURNING id, user_id, title, body, category, is_private, status, audience, ai_state, created_at, updated_at
     `;
     return res.status(200).json({ question: updated.rows[0] });
   }

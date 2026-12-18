@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import MarkdownView from '../ui/MarkdownView';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { api } from '../../lib/api/client';
@@ -31,6 +32,26 @@ function StatusBadge({ status }) {
 
 const metaStyle = { fontSize: '.75rem', color: 'var(--muted)' };
 
+// 관리자 질문(mds/67)의 AI 답 상태. 맥의 감시 프로그램(scripts/qa/qa-watch.mjs)이 바꾼다.
+const AI_STATE_LABEL = {
+  wait: ['⏳ AI 답 기다리는 중', 'var(--warn)'],
+  working: ['🤖 AI 가 답 쓰는 중', 'var(--pri)'],
+  done: ['🤖 AI 답 완료', 'var(--ok)'],
+  error: ['⚠️ AI 답 실패', 'var(--err)'],
+};
+function AiBadge({ state }) {
+  const hit = AI_STATE_LABEL[state];
+  if (!hit) return null;
+  return (
+    <span style={{
+      display: 'inline-block', padding: '2px 9px', borderRadius: 999, fontSize: '.68rem', fontWeight: 700,
+      background: hit[1], color: '#fff', whiteSpace: 'nowrap',
+    }}>
+      {hit[0]}
+    </span>
+  );
+}
+
 export default function QABoardPage() {
   const { user: me } = useAuth();
   const toast = useToast();
@@ -38,6 +59,9 @@ export default function QABoardPage() {
 
   // view: {mode:'list'} | {mode:'write', edit?:question} | {mode:'view', id}
   const [view, setView] = useState({ mode: 'list' });
+  // board: 'all'(선생님 게시판) | 'admin'(관리자 질문 — 관리자에게만 보이고 AI 가 답한다)
+  const [board, setBoard] = useState('all');
+  const adminBoard = isAdmin && board === 'admin';
 
   // ---- 목록 ----
   const [items, setItems] = useState([]);
@@ -54,6 +78,7 @@ export default function QABoardPage() {
       if (statusF) qs.set('status', statusF);
       if (catF) qs.set('category', catF);
       if (mineF) qs.set('mine', '1');
+      if (adminBoard) qs.set('audience', 'admin');
       const data = await api('/api/qa-board?' + qs.toString());
       setItems(data.questions || []);
     } catch (e) {
@@ -61,7 +86,7 @@ export default function QABoardPage() {
     } finally {
       setListLoading(false);
     }
-  }, [statusF, catF, mineF, toast]);
+  }, [statusF, catF, mineF, adminBoard, toast]);
 
   useEffect(() => {
     if (view.mode === 'list') loadList();
@@ -88,6 +113,33 @@ export default function QABoardPage() {
       setDetailLoading(false);
     }
   }, [toast]);
+
+  // 관리자 질문은 AI 답을 기다리는 동안 5초마다 다시 읽는다(답이 달리면 멈춤).
+  const aiPending = view.mode === 'view' && ['wait', 'working'].includes(detail?.question?.ai_state);
+  useEffect(() => {
+    if (!aiPending) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const data = await api('/api/qa-board/' + view.id);
+        setDetail(data);
+      } catch (_e) { /* 다음 차례에 다시 */ }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [aiPending, view.id]);
+
+  const [retryBusy, setRetryBusy] = useState(false);
+  async function retryAi() {
+    setRetryBusy(true);
+    try {
+      await api(`/api/qa-board/${view.id}/retry`, 'POST');
+      setDetail((prev) => prev && ({ ...prev, question: { ...prev.question, ai_state: 'wait' } }));
+      toast('AI 에게 다시 답을 요청했습니다.');
+    } catch (e) {
+      toast('다시 요청 실패: ' + (e.message || ''));
+    } finally {
+      setRetryBusy(false);
+    }
+  }
 
   async function submitAnswer() {
     const b = answerText.trim();
@@ -139,8 +191,8 @@ export default function QABoardPage() {
         toast('질문을 수정했습니다.');
         openDetail(view.edit.id);
       } else {
-        const data = await api('/api/qa-board', 'POST', form);
-        toast('질문이 등록되었습니다. 관리자가 확인 후 답변을 남깁니다.');
+        const data = await api('/api/qa-board', 'POST', adminBoard ? { ...form, audience: 'admin' } : form);
+        toast(adminBoard ? '질문이 등록되었습니다. AI 가 답을 씁니다.' : '질문이 등록되었습니다. 관리자가 확인 후 답변을 남깁니다.');
         openDetail(data.question.id);
       }
     } catch (e) {
@@ -154,8 +206,12 @@ export default function QABoardPage() {
   if (view.mode === 'write') {
     return (
       <div className="card" data-help="qa-form">
-        <div className="card-title">{view.edit ? '✏️ 질문 수정' : '✍️ 새 질문'}</div>
-        <div className="card-subtitle">관리자가 확인 후 답변을 남깁니다. 답변이 달리기 전까지 수정할 수 있어요.</div>
+        <div className="card-title">{view.edit ? '✏️ 질문 수정' : adminBoard ? '✍️ 새 관리자 질문' : '✍️ 새 질문'}</div>
+        <div className="card-subtitle">
+          {adminBoard || view.edit?.audience === 'admin'
+            ? '관리자에게만 보이는 질문입니다. 등록하면 AI 가 사이트 코드와 문서를 확인해 답을 씁니다.'
+            : '관리자가 확인 후 답변을 남깁니다. 답변이 달리기 전까지 수정할 수 있어요.'}
+        </div>
 
         <div style={{
           background: 'var(--pri-soft)', border: '1px solid var(--border)', borderRadius: 10,
@@ -232,6 +288,8 @@ export default function QABoardPage() {
                 <StatusBadge status={q.status} />
                 {q.category && <span style={{ ...metaStyle, fontWeight: 700 }}>[{q.category}]</span>}
                 {q.is_private && <span style={metaStyle}>🔒 비공개</span>}
+                {q.audience === 'admin' && <span style={metaStyle}>🛡️ 관리자 질문</span>}
+                {q.audience === 'admin' && <AiBadge state={q.ai_state} />}
               </div>
               <h3 style={{ margin: '8px 0 4px', fontSize: '1.05rem' }}>{q.title}</h3>
               <div style={metaStyle}>
@@ -243,8 +301,13 @@ export default function QABoardPage() {
                 </div>
               )}
               <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-                {isOwner && q.status === 'open' && (
+                {isOwner && q.status === 'open' && q.ai_state !== 'working' && (
                   <button className="btn btn-sm btn-ghost" onClick={() => startWrite(q)} data-help="qa-edit">✏️ 수정</button>
+                )}
+                {isAdmin && q.audience === 'admin' && ['done', 'error'].includes(q.ai_state) && (
+                  <button className="btn btn-sm btn-ghost" disabled={retryBusy} onClick={retryAi}>
+                    {retryBusy ? '요청 중…' : '🔄 AI 답 다시 받기'}
+                  </button>
                 )}
                 {(isOwner || isAdmin) && (
                   <button className="btn btn-sm btn-err" onClick={() => removeQuestion(q)} data-help="qa-delete">삭제</button>
@@ -259,17 +322,27 @@ export default function QABoardPage() {
             <div className="card-title">💬 답변 {answers.length > 0 ? answers.length : ''}</div>
             {answers.length === 0 && (
               <div style={{ ...metaStyle, padding: '6px 0 2px' }}>
-                아직 답변이 없습니다. 관리자가 확인 후 답변을 남깁니다.
+                {q.audience !== 'admin' && '아직 답변이 없습니다. 관리자가 확인 후 답변을 남깁니다.'}
+                {q.audience === 'admin' && q.ai_state === 'wait' && '아직 답이 없습니다. 담당자의 맥이 켜져 있으면 곧 AI 가 답을 쓰기 시작합니다. 이 화면은 저절로 새로 읽습니다.'}
+                {q.audience === 'admin' && q.ai_state === 'working' && 'AI 가 사이트 코드와 문서를 확인하며 답을 쓰는 중입니다. 몇 분 걸릴 수 있습니다.'}
+                {q.audience === 'admin' && q.ai_state === 'error' && `AI 가 답을 쓰지 못했습니다${q.ai_error ? ` (${q.ai_error})` : ''}. 위의 ‘AI 답 다시 받기’를 눌러 주세요.`}
+                {q.audience === 'admin' && !['wait', 'working', 'error'].includes(q.ai_state) && '아직 답변이 없습니다.'}
               </div>
             )}
             {answers.map((a) => (
               <div key={a.id} style={{ borderTop: '1px solid var(--border)', padding: '12px 0' }} data-help="qa-answer-row">
                 <div style={{ fontSize: '.8rem', fontWeight: 700 }}>
-                  🛡️ {a.author_name || '관리자'} <span style={{ ...metaStyle, fontWeight: 400 }}>· {fmtDate(a.created_at)}</span>
+                  {a.is_ai ? '🤖 AI 답변' : `🛡️ ${a.author_name || '관리자'}`} <span style={{ ...metaStyle, fontWeight: 400 }}>· {fmtDate(a.created_at)}</span>
                 </div>
-                <div style={{ marginTop: 6, fontSize: '.9rem', lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                  {a.body}
-                </div>
+                {a.is_ai ? (
+                  <div style={{ marginTop: 6, fontSize: '.9rem', lineHeight: 1.7, wordBreak: 'break-word' }}>
+                    <MarkdownView>{a.body}</MarkdownView>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 6, fontSize: '.9rem', lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {a.body}
+                  </div>
+                )}
               </div>
             ))}
 
@@ -280,7 +353,7 @@ export default function QABoardPage() {
                   <textarea
                     className="form-textarea" rows={5} maxLength={20000} value={answerText}
                     onChange={(e) => setAnswerText(e.target.value)}
-                    placeholder="선생님이 현장에서 바로 적용할 수 있게 구체적으로 답변해주세요."
+                    placeholder={q.audience === 'admin' ? '덧붙일 말이 있으면 적어 주세요(관리자끼리만 보입니다).' : '선생님이 현장에서 바로 적용할 수 있게 구체적으로 답변해주세요.'}
                   />
                 </div>
                 <button className="btn btn-pri" disabled={answerBusy} onClick={submitAnswer} data-help="qa-answer-submit">
@@ -298,12 +371,27 @@ export default function QABoardPage() {
   const openCount = items.filter((i) => i.status === 'open').length;
   return (
     <div className="card" data-help="qa-board">
+      {isAdmin && (
+        <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+          {[['all', '❓ 선생님 게시판'], ['admin', '🤖 관리자 질문']].map(([v, label]) => (
+            <button
+              key={v}
+              className={'btn btn-sm ' + (board === v ? 'btn-pri' : 'btn-ghost')}
+              onClick={() => { setBoard(v); setStatusF(v === 'admin' ? '' : 'open'); setCatF(''); setMineF(false); }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div>
-          <div className="card-title">❓ 질문 게시판</div>
+          <div className="card-title">{adminBoard ? '🤖 관리자 질문' : '❓ 질문 게시판'}</div>
           <div className="card-subtitle">
-            PBS·IEP·위기대응에 대해 질문을 남기면 <b>관리자가 직접 답변</b>합니다.
-            {isAdmin && openCount > 0 && <b style={{ color: 'var(--warn-t)' }}> · 답변대기 {openCount}건</b>}
+            {adminBoard
+              ? <>관리자에게만 보이는 곳입니다. 사이트에 대해 물으면 <b>AI 가 코드와 문서를 확인해 답</b>합니다.</>
+              : <>PBS·IEP·위기대응에 대해 질문을 남기면 <b>관리자가 직접 답변</b>합니다.</>}
+            {isAdmin && !adminBoard && openCount > 0 && <b style={{ color: 'var(--warn-t)' }}> · 답변대기 {openCount}건</b>}
           </div>
         </div>
         <button className="btn btn-pri" onClick={() => startWrite(null)} data-help="qa-ask">✍️ 질문하기</button>
@@ -347,6 +435,7 @@ export default function QABoardPage() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <StatusBadge status={q.status} />
+            {q.audience === 'admin' && q.ai_state !== 'done' && <AiBadge state={q.ai_state} />}
             {q.category && <span style={{ ...metaStyle, fontWeight: 700 }}>[{q.category}]</span>}
             <span style={{ fontSize: '.9rem', fontWeight: 700, color: 'var(--text)' }}>
               {q.is_private && '🔒 '}{q.title}

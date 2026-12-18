@@ -27,7 +27,7 @@ export default requireRole(['admin'], async function handler(req, res) {
   const inserted = await sql`
     INSERT INTO qa_answers (question_id, user_id, body)
     VALUES (${qid}, ${req.userId}, ${b})
-    RETURNING id, question_id, user_id, body, created_at, updated_at
+    RETURNING id, question_id, user_id, body, is_ai, created_at, updated_at
   `;
   await sql`UPDATE qa_questions SET status = 'answered', updated_at = NOW() WHERE id = ${qid}`;
 

@@ -8,17 +8,37 @@ export const QA_CATEGORIES = ['Tier1', 'Tier2', 'Tier3', 'IEP', '위기대응', 
 //   GET  /api/qa-board?status=&category=&mine=1 → { questions }
 //        비공개(is_private) 글은 작성자·관리자에게만 보인다.
 //   POST /api/qa-board { title, body, category, is_private } → { question }
+// 관리자 질문 창구(mds/67): ?audience=admin 목록과 audience:'admin' 글쓰기는 관리자만.
+//   관리자 질문은 ai_state='wait' 로 저장되고, 맥의 scripts/qa/qa-watch.mjs 가 AI 답을 단다.
+
+// 새 관리자 질문을 맥 쪽 감시 프로그램에 알린다(질문 번호만 보냄). 주소가 없거나 실패해도 저장은 그대로다 —
+// 감시 프로그램이 주기적으로 한 번씩 훑어 놓친 질문을 줍는다.
+async function notifyAdminQuestion(id) {
+  const url = process.env.QA_NOTIFY_URL;
+  if (!url) return;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    await fetch(url, { method: 'POST', body: String(id), signal: ctrl.signal });
+    clearTimeout(timer);
+  } catch (_err) { /* 알림 실패는 무시 */ }
+}
+
 export default requireAuth(async function handler(req, res) {
   await ensureQaSchemaCached();
 
   if (req.method === 'GET') {
     const role = await getUserRole(req.userId);
     const isAdmin = role === 'admin';
-    const { status = '', category = '', mine = '' } = req.query;
+    const { status = '', category = '', mine = '', audience = '' } = req.query;
+    const adminBoard = audience === 'admin';
+    if (adminBoard && !isAdmin) return res.status(403).json({ error: '관리자만 볼 수 있습니다.' });
 
     // 동적 필터 — 태그드 템플릿은 조건부 조립이 안 되므로 파라미터 쿼리 사용.
     const where = ['(NOT q.is_private OR q.user_id = $1 OR $2)'];
     const params = [req.userId, isAdmin];
+    // 관리자 질문은 선생님 게시판 목록에 아예 나오지 않는다(관리자에게도 따로 탭에서만).
+    where.push(adminBoard ? "q.audience = 'admin'" : "COALESCE(q.audience, 'all') <> 'admin'");
     if (status === 'open' || status === 'answered') {
       params.push(status);
       where.push(`q.status = $${params.length}`);
@@ -32,6 +52,7 @@ export default requireAuth(async function handler(req, res) {
     }
     const result = await query(
       `SELECT q.id, q.user_id, q.title, q.category, q.is_private, q.status,
+              q.audience, q.ai_state,
               q.created_at, q.updated_at,
               u.name AS author_name,
               (SELECT COUNT(*)::int FROM qa_answers a WHERE a.question_id = q.id) AS answer_count
@@ -47,7 +68,7 @@ export default requireAuth(async function handler(req, res) {
 
   if (req.method === 'POST') {
     if (isDemoReq(req)) return rejectDemo(res); // 체험 계정은 질문 글을 남기지 않는다(24시간 뒤 사라지는 계정)
-    const { title, body, category, is_private } = req.body || {};
+    const { title, body, category, is_private, audience } = req.body || {};
     const t = typeof title === 'string' ? title.trim() : '';
     const b = typeof body === 'string' ? body.trim() : '';
     if (!t) return res.status(400).json({ error: '제목을 입력해주세요.' });
@@ -55,12 +76,19 @@ export default requireAuth(async function handler(req, res) {
     if (b.length > 20000) return res.status(400).json({ error: '내용이 너무 깁니다(2만 자 이내).' });
     const cat = QA_CATEGORIES.includes(category) ? category : '';
     const priv = is_private === true;
+    const forAdmin = audience === 'admin';
+    if (forAdmin && (await getUserRole(req.userId)) !== 'admin') {
+      return res.status(403).json({ error: '관리자만 쓸 수 있습니다.' });
+    }
+    const aud = forAdmin ? 'admin' : 'all';
+    const aiState = forAdmin ? 'wait' : 'off';
 
     const result = await sql`
-      INSERT INTO qa_questions (user_id, title, body, category, is_private)
-      VALUES (${req.userId}, ${t}, ${b}, ${cat}, ${priv})
-      RETURNING id, user_id, title, body, category, is_private, status, created_at, updated_at
+      INSERT INTO qa_questions (user_id, title, body, category, is_private, audience, ai_state)
+      VALUES (${req.userId}, ${t}, ${b}, ${cat}, ${priv}, ${aud}, ${aiState})
+      RETURNING id, user_id, title, body, category, is_private, status, audience, ai_state, created_at, updated_at
     `;
+    if (forAdmin) await notifyAdminQuestion(result.rows[0].id);
     return res.status(201).json({ question: result.rows[0] });
   }
 
