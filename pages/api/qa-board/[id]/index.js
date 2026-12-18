@@ -47,7 +47,10 @@ export default requireAuth(async function handler(req, res) {
        WHERE a.question_id = ${qid}
        ORDER BY a.id ASC
     `;
-    return res.status(200).json({ question, answers: answers.rows });
+    const files = await sql`
+      SELECT id, name, mime, size, kind, (purged_at IS NOT NULL) AS purged FROM qa_files WHERE question_id = ${qid} ORDER BY id ASC
+    `;
+    return res.status(200).json({ question, answers: answers.rows, files: files.rows });
   }
 
   if (req.method === 'PATCH') {

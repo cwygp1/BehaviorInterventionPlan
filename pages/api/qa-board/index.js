@@ -68,7 +68,7 @@ export default requireAuth(async function handler(req, res) {
 
   if (req.method === 'POST') {
     if (isDemoReq(req)) return rejectDemo(res); // 체험 계정은 질문 글을 남기지 않는다(24시간 뒤 사라지는 계정)
-    const { title, body, category, is_private, audience } = req.body || {};
+    const { title, body, category, is_private, audience, file_ids } = req.body || {};
     const t = typeof title === 'string' ? title.trim() : '';
     const b = typeof body === 'string' ? body.trim() : '';
     if (!t) return res.status(400).json({ error: '제목을 입력해주세요.' });
@@ -81,13 +81,37 @@ export default requireAuth(async function handler(req, res) {
       return res.status(403).json({ error: '관리자만 쓸 수 있습니다.' });
     }
     const aud = forAdmin ? 'admin' : 'all';
+    // 첨부는 관리자 질문에만. 미리 올려 둔 내 파일(question_id NULL)만 묶는다 — 그림 4·PDF 2.
+    const fileIds = forAdmin && Array.isArray(file_ids)
+      ? [...new Set(file_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 6)
+      : [];
+    if (fileIds.length) {
+      const mine = await query(
+        'SELECT kind FROM qa_files WHERE id = ANY($1::int[]) AND user_id = $2 AND question_id IS NULL AND complete = true',
+        [fileIds, req.userId]
+      );
+      const imgs = mine.rows.filter((r) => r.kind === 'image').length;
+      const pdfs = mine.rows.filter((r) => r.kind === 'pdf').length;
+      if (mine.rows.length !== fileIds.length) return res.status(400).json({ error: '첨부 파일을 찾지 못했습니다. 다시 붙여 주세요.' });
+      if (imgs > 4 || pdfs > 2) return res.status(400).json({ error: '그림은 4장, PDF 는 2개까지 붙일 수 있습니다.' });
+    }
+    // 첨부가 있으면 다 묶은 뒤에 'wait' 로 바꾼다(묶기 전에 AI 가 시작하지 않게).
     const aiState = forAdmin ? 'wait' : 'off';
 
     const result = await sql`
       INSERT INTO qa_questions (user_id, title, body, category, is_private, audience, ai_state)
-      VALUES (${req.userId}, ${t}, ${b}, ${cat}, ${priv}, ${aud}, ${aiState})
+      VALUES (${req.userId}, ${t}, ${b}, ${cat}, ${priv}, ${aud}, ${fileIds.length ? 'off' : aiState})
       RETURNING id, user_id, title, body, category, is_private, status, audience, ai_state, created_at, updated_at
     `;
+    if (fileIds.length) {
+      const qid = result.rows[0].id;
+      await query(
+        'UPDATE qa_files SET question_id = $1 WHERE id = ANY($2::int[]) AND user_id = $3 AND question_id IS NULL',
+        [qid, fileIds, req.userId]
+      );
+      await sql`UPDATE qa_questions SET ai_state = ${aiState} WHERE id = ${qid}`;
+      result.rows[0].ai_state = aiState;
+    }
     if (forAdmin) await notifyAdminQuestion(result.rows[0].id);
     return res.status(201).json({ question: result.rows[0] });
   }

@@ -32,6 +32,84 @@ function StatusBadge({ status }) {
 
 const metaStyle = { fontSize: '.75rem', color: 'var(--muted)' };
 
+// ---- 관리자 질문 첨부(mds/67 2묶음) — 그림 4장·PDF 2개 ----
+const FILE_MAX = { image: 4, pdf: 2 };
+const PDF_MAX_BYTES = 20 * 1024 * 1024;
+const CHUNK_BYTES = 3 * 1024 * 1024; // Vercel 이 한 번에 받는 크기(4.5MB) 아래로 나눠 올린다
+const VIEW_MAX_BYTES = 4 * 1024 * 1024;
+const IMG_MAX_SIDE = 1600;
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+    fr.readAsDataURL(blob);
+  });
+}
+// 그림은 긴 변 1600px JPEG 로 줄여 보낸다(휴대폰 사진이 그대로 올라가 DB 를 채우지 않게).
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, IMG_MAX_SIDE / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; // 투명 PNG 가 검게 나오지 않게
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('그림을 줄이지 못했습니다.'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('그림을 열지 못했습니다(HEIC 등은 JPG 로 바꿔 주세요).')); };
+    img.src = url;
+  });
+}
+function fmtSize(n) {
+  return n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
+}
+
+function FileList({ files, onRemove }) {
+  if (!files || files.length === 0) return null;
+  return (
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+      {files.map((f) => {
+        // 답이 달려 지워진 첨부, 한 번에 못 내보내는 큰 파일은 이름만 보여 준다.
+        const openable = !f.purged && f.size <= VIEW_MAX_BYTES;
+        const Wrap = openable ? 'a' : 'div';
+        const wrapProps = openable ? { href: `/api/qa-board/files/${f.id}`, target: '_blank', rel: 'noreferrer noopener' } : {};
+        return (
+        <div key={f.id} style={{ position: 'relative', border: '1px solid var(--border)', borderRadius: 10, padding: 6, background: 'var(--surface, #fff)', opacity: f.purged ? 0.7 : 1 }}>
+          <Wrap {...wrapProps} title={f.name} style={{ display: 'block', textDecoration: 'none', color: 'var(--text)' }}>
+            {f.kind === 'image' && openable ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/api/qa-board/files/${f.id}`} alt={f.name} style={{ display: 'block', width: 120, height: 90, objectFit: 'cover', borderRadius: 6 }} />
+            ) : (
+              <div style={{ width: 120, height: 90, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: '.72rem', textAlign: 'center', wordBreak: 'break-all', overflow: 'hidden' }}>
+                <span style={{ fontSize: '1.5rem' }}>{f.kind === 'image' ? '🖼️' : '📄'}</span>
+                {f.name.length > 28 ? f.name.slice(0, 26) + '…' : f.name}
+              </div>
+            )}
+          </Wrap>
+          <div style={{ ...metaStyle, textAlign: 'center', marginTop: 3 }}>{f.purged ? '답변 후 지워짐' : fmtSize(f.size)}</div>
+          {onRemove && (
+            <button
+              type="button" aria-label={`${f.name} 빼기`} onClick={() => onRemove(f.id)}
+              style={{ position: 'absolute', top: -8, right: -8, width: 22, height: 22, borderRadius: 999, border: '1px solid var(--border)', background: '#fff', cursor: 'pointer', fontSize: '.7rem', lineHeight: 1 }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // 관리자 질문(mds/67)의 AI 답 상태. 맥의 감시 프로그램(scripts/qa/qa-watch.mjs)이 바꾼다.
 const AI_STATE_LABEL = {
   wait: ['⏳ AI 답 기다리는 중', 'var(--warn)'],
@@ -174,11 +252,63 @@ export default function QABoardPage() {
   // ---- 작성/수정 ----
   const [form, setForm] = useState({ title: '', body: '', category: '', is_private: false });
   const [formBusy, setFormBusy] = useState(false);
+  // 첨부: 고르는 즉시 올려 두고(id 받음), 질문을 등록할 때 file_ids 로 묶는다.
+  const [files, setFiles] = useState([]);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileNote, setFileNote] = useState('');
+
+  async function addFiles(list) {
+    const picked = Array.from(list || []);
+    if (!picked.length) return;
+    setFileBusy(true);
+    const count = { image: files.filter((f) => f.kind === 'image').length, pdf: files.filter((f) => f.kind === 'pdf').length };
+    try {
+      for (const file of picked) {
+        const kind = file.type === 'application/pdf' ? 'pdf' : file.type.startsWith('image/') ? 'image' : '';
+        if (!kind) { toast(`'${file.name}' — 그림과 PDF 만 붙일 수 있습니다.`); continue; }
+        if (count[kind] >= FILE_MAX[kind]) { toast(kind === 'pdf' ? 'PDF 는 2개까지 붙일 수 있습니다.' : '그림은 4장까지 붙일 수 있습니다.'); continue; }
+        if (kind === 'pdf' && file.size > PDF_MAX_BYTES) { toast(`'${file.name}' — PDF 는 20MB 까지 붙일 수 있습니다.`); continue; }
+        try {
+          const blob = kind === 'image' ? await shrinkImage(file) : file;
+          const name = kind === 'image' ? (file.name || '붙여넣은 그림').replace(/\.[^.]+$/, '') + '.jpg' : file.name;
+          const mime = kind === 'image' ? 'image/jpeg' : 'application/pdf';
+          // 3MB 조각으로 나눠 올린다(그림과 작은 PDF 는 한 조각).
+          const parts = Math.max(1, Math.ceil(blob.size / CHUNK_BYTES));
+          let saved = null;
+          for (let i = 0; i < parts; i += 1) {
+            const data = await blobToBase64(blob.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES));
+            const last = i === parts - 1;
+            const res = i === 0
+              ? await api('/api/qa-board/files', 'POST', { name, mime, data, more: !last })
+              : await api(`/api/qa-board/files/${saved.id}`, 'PATCH', { data, done: last });
+            saved = res.file;
+            if (parts > 1) setFileNote(`'${name}' 올리는 중 ${i + 1}/${parts}`);
+          }
+          setFileNote('');
+          count[kind] += 1;
+          setFiles((prev) => [...prev, saved]);
+        } catch (e) {
+          toast(`'${file.name || '그림'}' 올리기 실패: ` + (e.message || ''));
+        }
+      }
+    } finally {
+      setFileBusy(false);
+      setFileNote('');
+    }
+  }
+  // 글쓰기 칸에 그림을 붙여넣으면(Ctrl+V) 첨부로 받는다.
+  function onPasteFiles(e) {
+    const imgs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+    if (!imgs.length) return;
+    e.preventDefault();
+    addFiles(imgs);
+  }
 
   function startWrite(edit) {
     setForm(edit
       ? { title: edit.title, body: edit.body || '', category: edit.category || '', is_private: !!edit.is_private }
       : { title: '', body: '', category: '', is_private: false });
+    setFiles([]);
     setView({ mode: 'write', edit: edit || null });
   }
 
@@ -191,7 +321,9 @@ export default function QABoardPage() {
         toast('질문을 수정했습니다.');
         openDetail(view.edit.id);
       } else {
-        const data = await api('/api/qa-board', 'POST', adminBoard ? { ...form, audience: 'admin' } : form);
+        const data = await api('/api/qa-board', 'POST', adminBoard
+          ? { ...form, category: '', is_private: false, audience: 'admin', file_ids: files.map((f) => f.id) }
+          : form);
         toast(adminBoard ? '질문이 등록되었습니다. AI 가 답을 씁니다.' : '질문이 등록되었습니다. 관리자가 확인 후 답변을 남깁니다.');
         openDetail(data.question.id);
       }
@@ -204,6 +336,7 @@ export default function QABoardPage() {
 
   // ─────────────────────────── 작성/수정 화면 ───────────────────────────
   if (view.mode === 'write') {
+    const adminWrite = adminBoard || view.edit?.audience === 'admin';
     return (
       <div className="card" data-help="qa-form">
         <div className="card-title">{view.edit ? '✏️ 질문 수정' : adminBoard ? '✍️ 새 관리자 질문' : '✍️ 새 질문'}</div>
@@ -229,7 +362,7 @@ export default function QABoardPage() {
             placeholder="예: CICO 시작 전에 학부모 동의가 꼭 필요한가요?"
           />
         </div>
-        <div className="form-group">
+        {!adminWrite && <div className="form-group">
           <label className="form-label">분류</label>
           <select
             className="form-select" style={{ maxWidth: 220 }} value={form.category}
@@ -238,25 +371,39 @@ export default function QABoardPage() {
             <option value="">분류 선택 (선택)</option>
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-        </div>
+        </div>}
         <div className="form-group">
           <label className="form-label">내용</label>
           <textarea
             className="form-textarea" rows={8} maxLength={20000} value={form.body}
             onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
-            placeholder="상황, 이미 시도해 본 것, 궁금한 점을 적어주세요."
+            onPaste={adminWrite && !view.edit ? onPasteFiles : undefined}
+            placeholder={adminWrite ? '궁금한 점을 적어 주세요. 화면을 찍은 그림은 여기에 붙여넣어도 됩니다.' : '상황, 이미 시도해 본 것, 궁금한 점을 적어주세요.'}
           />
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.82rem', marginBottom: 16, cursor: 'pointer' }} data-help="qa-private">
+        {adminWrite && !view.edit && (
+          <div className="form-group">
+            <label className="form-label">그림·PDF 붙이기 <span style={{ ...metaStyle, fontWeight: 400 }}>— 그림 4장, PDF 2개(각 20MB)까지. AI 가 함께 읽고 답합니다. 답이 달리면 첨부는 사이트에서 지워집니다.</span></label>
+            <label className="btn btn-sm btn-ghost" style={{ cursor: fileBusy ? 'wait' : 'pointer' }}>
+              {fileBusy ? (fileNote || '올리는 중…') : '📎 파일 고르기'}
+              <input
+                type="file" multiple accept="image/*,application/pdf" disabled={fileBusy} style={{ display: 'none' }}
+                onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
+              />
+            </label>
+            <FileList files={files} onRemove={(id) => setFiles((prev) => prev.filter((f) => f.id !== id))} />
+          </div>
+        )}
+        {!adminWrite && <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.82rem', marginBottom: 16, cursor: 'pointer' }} data-help="qa-private">
           <input
             type="checkbox" checked={form.is_private}
             onChange={(e) => setForm((f) => ({ ...f, is_private: e.target.checked }))}
           />
           🔒 비공개 질문 <span style={{ color: 'var(--muted)' }}>— 나와 관리자만 볼 수 있어요</span>
-        </label>
+        </label>}
 
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-pri" disabled={formBusy} onClick={submitForm} data-help="qa-submit">
+          <button className="btn btn-pri" disabled={formBusy || fileBusy} onClick={submitForm} data-help="qa-submit">
             {formBusy ? '저장 중…' : view.edit ? '수정 저장' : '질문 등록'}
           </button>
           <button
@@ -300,6 +447,7 @@ export default function QABoardPage() {
                   {q.body}
                 </div>
               )}
+              <FileList files={detail?.files} />
               <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
                 {isOwner && q.status === 'open' && q.ai_state !== 'working' && (
                   <button className="btn btn-sm btn-ghost" onClick={() => startWrite(q)} data-help="qa-edit">✏️ 수정</button>
